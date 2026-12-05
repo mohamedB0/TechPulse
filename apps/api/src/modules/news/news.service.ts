@@ -1,7 +1,10 @@
 import { env } from "../../config/env.js";
 import { GNewsProvider } from "../../providers/gnews.provider.js";
 import { NewsApiProvider } from "../../providers/newsapi.provider.js";
-import type { NewsProvider } from "../../providers/newsProvider.interface.js";
+import type {
+  NewsProvider,
+  ProviderFetchOptions,
+} from "../../providers/newsProvider.interface.js";
 import { RssNewsProvider } from "../../providers/rss.provider.js";
 import { logger } from "../../utils/logger.js";
 import type { NewsQueryInput } from "./news.schema.js";
@@ -14,8 +17,8 @@ interface CacheEntry {
 }
 
 class NewsService {
-  private cache: CacheEntry | null = null;
-  private inflight: Promise<CacheEntry> | null = null;
+  private cache = new Map<string, CacheEntry>();
+  private inflight = new Map<string, Promise<CacheEntry>>();
 
   private selectProvider(): NewsProvider {
     if (env.NEWS_PROVIDER === "gnews" && env.GNEWS_API_KEY) {
@@ -31,21 +34,24 @@ class NewsService {
     return new RssNewsProvider();
   }
 
-  private async getCachedArticles(): Promise<CacheEntry> {
+  private async getCachedArticles(options?: ProviderFetchOptions): Promise<CacheEntry> {
+    const cacheKey = `${options?.from ?? ""}|${options?.to ?? ""}|${options?.q ?? ""}`;
     const now = Date.now();
-    if (this.cache && now < this.cache.expiresAt) {
-      return this.cache;
+    const existing = this.cache.get(cacheKey);
+    if (existing && now < existing.expiresAt) {
+      return existing;
     }
 
-    if (this.inflight) {
-      return this.inflight;
+    const pending = this.inflight.get(cacheKey);
+    if (pending) {
+      return pending;
     }
 
-    this.inflight = (async () => {
+    const request = (async () => {
       const provider = this.selectProvider();
       logger.info(`Fetching latest news from provider: ${provider.name}`);
 
-      let articles = await provider.fetchLatest();
+      let articles = await provider.fetchLatest(options);
       let activeProviderName = provider.name;
 
       // Fallback to RSS if an API key provider returns empty
@@ -61,20 +67,28 @@ class NewsService {
         provider: activeProviderName,
         expiresAt: Date.now() + env.NEWS_CACHE_TTL_SECONDS * 1000,
       };
-      this.cache = entry;
+      this.cache.set(cacheKey, entry);
       return entry;
     })();
 
+    this.inflight.set(cacheKey, request);
     try {
-      return await this.inflight;
+      return await request;
     } finally {
-      this.inflight = null;
+      this.inflight.delete(cacheKey);
     }
   }
 
   async queryNews(query: NewsQueryInput): Promise<PaginatedArticlesResponse> {
-    const { articles, provider } = await this.getCachedArticles();
+    const hasDateRange = Boolean(query.from || query.to);
+    const { articles, provider } = await this.getCachedArticles(
+      hasDateRange
+        ? { from: query.from || undefined, to: query.to || undefined, q: query.q || undefined }
+        : undefined
+    );
     const search = query.q.toLowerCase();
+    const fromMs = query.from ? Date.parse(query.from) : null;
+    const toMs = query.to ? Date.parse(query.to) : null;
 
     const filtered = articles.filter((article) => {
       if (query.category !== "all" && article.category !== query.category) {
@@ -85,6 +99,11 @@ class NewsService {
       }
       if (query.language !== "all" && (article.language ?? "en") !== query.language) {
         return false;
+      }
+      if (fromMs !== null || toMs !== null) {
+        const publishedMs = Date.parse(article.publishedAt);
+        if (fromMs !== null && publishedMs < fromMs) return false;
+        if (toMs !== null && publishedMs > toMs) return false;
       }
       if (search) {
         const inTitle = article.title.toLowerCase().includes(search);
@@ -122,6 +141,10 @@ class NewsService {
   }
 
   async getArticleById(id: string): Promise<Article | null> {
+    for (const entry of this.cache.values()) {
+      const found = entry.articles.find((a) => a.id === id);
+      if (found) return found;
+    }
     const { articles } = await this.getCachedArticles();
     return articles.find((a) => a.id === id) ?? null;
   }

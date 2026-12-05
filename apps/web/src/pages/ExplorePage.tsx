@@ -18,6 +18,8 @@ export function ExplorePage() {
   const category = (searchParams.get("category") as ArticleCategory | "all") || "all";
   const source = searchParams.get("source") || "all";
   const language = searchParams.get("language") || "all";
+  const from = searchParams.get("from") || "";
+  const to = searchParams.get("to") || "";
   const sort = (searchParams.get("sort") as SortOrder) || "newest";
   const page = Math.max(1, Number(searchParams.get("page") || "1"));
 
@@ -26,10 +28,22 @@ export function ExplorePage() {
     category,
     source,
     language,
+    from: from || undefined,
+    to: to || undefined,
     sort,
     page,
     limit: 9,
   });
+
+  const updateDateRange = (nextFrom: string, nextTo: string) => {
+    const next = new URLSearchParams(searchParams);
+    if (nextFrom) next.set("from", nextFrom);
+    else next.delete("from");
+    if (nextTo) next.set("to", nextTo);
+    else next.delete("to");
+    next.delete("page");
+    setSearchParams(next);
+  };
 
   const updateParam = (key: string, value: string) => {
     const next = new URLSearchParams(searchParams);
@@ -65,6 +79,9 @@ export function ExplorePage() {
         sources={sources}
         language={language}
         onLanguageChange={(val) => updateParam("language", val)}
+        from={from}
+        to={to}
+        onDateRangeChange={updateDateRange}
         viewMode={viewMode}
         onViewModeChange={setViewMode}
       />

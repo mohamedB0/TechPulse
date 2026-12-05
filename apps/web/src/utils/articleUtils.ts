@@ -5,6 +5,8 @@ export interface NewsQueryOptions {
   search?: string;
   source?: string;
   language?: string;
+  from?: string;
+  to?: string;
   sort?: SortOrder;
   page?: number;
   limit?: number;

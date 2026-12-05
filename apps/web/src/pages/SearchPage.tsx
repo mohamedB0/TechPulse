@@ -17,6 +17,8 @@ export function SearchPage() {
   const [query, setQuery] = useState(initialQuery);
   const [source, setSource] = useState("all");
   const [language, setLanguage] = useState("all");
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
   const [sort, setSort] = useState<SortOrder>("newest");
 
   const viewMode = usePreferenceStore((state) => state.viewMode);
@@ -29,6 +31,8 @@ export function SearchPage() {
     search: debouncedQuery,
     source,
     language,
+    from: from || undefined,
+    to: to || undefined,
     sort,
     limit: 20,
   });
@@ -65,6 +69,12 @@ export function SearchPage() {
         sources={sources}
         language={language}
         onLanguageChange={setLanguage}
+        from={from}
+        to={to}
+        onDateRangeChange={(nextFrom, nextTo) => {
+          setFrom(nextFrom);
+          setTo(nextTo);
+        }}
         viewMode={viewMode}
         onViewModeChange={setViewMode}
       />

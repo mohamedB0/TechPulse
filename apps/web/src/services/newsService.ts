@@ -19,6 +19,8 @@ export async function fetchNews(options: NewsQueryOptions = {}): Promise<Paginat
     q: options.search,
     source: options.source,
     language: options.language,
+    from: options.from,
+    to: options.to,
     sort: options.sort,
     page: options.page,
     limit: options.limit,

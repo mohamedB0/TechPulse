@@ -4,7 +4,7 @@ import {
   inferCategory,
 } from "../modules/news/news.mapper.js";
 import type { Article } from "../modules/news/news.types.js";
-import type { NewsProvider } from "./newsProvider.interface.js";
+import type { NewsProvider, ProviderFetchOptions } from "./newsProvider.interface.js";
 
 interface GNewsApiResponse {
   articles?: Array<{
@@ -20,6 +20,11 @@ interface GNewsApiResponse {
   }>;
 }
 
+function toGNewsIso(dateStr: string): string {
+  // GNews expects YYYY-MM-DDTHH:MM:SSZ without milliseconds
+  return new Date(dateStr).toISOString().replace(/\.\d{3}Z$/, "Z");
+}
+
 export class GNewsProvider implements NewsProvider {
   readonly name = "gnews";
   private readonly apiKey: string;
@@ -28,9 +33,21 @@ export class GNewsProvider implements NewsProvider {
     this.apiKey = apiKey;
   }
 
-  async fetchLatest(): Promise<Article[]> {
-    const url = new URL("https://gnews.io/api/v4/top-headlines");
-    url.searchParams.set("category", "technology");
+  async fetchLatest(options?: ProviderFetchOptions): Promise<Article[]> {
+    const hasDateRange = Boolean(options?.from || options?.to);
+    const endpoint = hasDateRange
+      ? "https://gnews.io/api/v4/search"
+      : "https://gnews.io/api/v4/top-headlines";
+
+    const url = new URL(endpoint);
+    if (hasDateRange) {
+      url.searchParams.set("q", options?.q?.trim() || "technology");
+      if (options?.from) url.searchParams.set("from", toGNewsIso(options.from));
+      if (options?.to) url.searchParams.set("to", toGNewsIso(options.to));
+    } else {
+      url.searchParams.set("category", "technology");
+    }
+
     url.searchParams.set("lang", "en");
     url.searchParams.set("max", "25");
     url.searchParams.set("apikey", this.apiKey);
